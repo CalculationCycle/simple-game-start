@@ -53,8 +53,8 @@ varje handkontroll. Nu fungerar spelet. Resten handlar om historik och foton.
 
 **Ett projekt räcker för alla dina spel.** Varje rad i molnet märks med spelets nyckel och version,
 till exempel `jans-spel` / 18 eller `jans-spel-2-orcher` / 3. Nyckeln bildas av namnet i `src/spel.js`.
-Bilderna ligger som filer i Storage, i en hink per spel
-och en mapp per version: hinken `jans-spel`, mappen `18`, filen `<slumpat namn>.jpg`.
+Bilderna ligger som filer i Storage, i en hink per spel,
+med filnamn som `jans-spel_version_0018_skarmbild-1.jpg` och `jans-spel_version_0018_foto-20261127-213805-k3f.jpg`.
 Hinken skapas av sig själv första gången spelet släpper en version eller sparar ett foto.
 Har du redan ett projekt från ett tidigare spel: hoppa till steg 7 och använd samma adress, nyckel
 och familjekod.
@@ -71,7 +71,7 @@ Skriptet skapar tre tabeller (`spel`, `versioner` och `bilder`) och reglerna fö
 Det behöver bara köras en gång per Supabase-projekt, inte en gång per spel.
 
 Familjekoden är det som krävs för att skriva i loggen, spara bilder och ta bort dem. Alla kan läsa.
-En bild går bara att ladda upp till en sökväg som nyss har anmälts med rätt kod, så ingen utan koden
+En bild går bara att ladda upp under ett filnamn som nyss har anmälts med rätt kod, så ingen utan koden
 kan fylla hinkarna.
 
 ### 7. Berätta för spelet var molnet finns

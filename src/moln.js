@@ -37,15 +37,19 @@ const HINK = NYCKEL; // varje spel har en egen hink i Supabase Storage, med spel
 
 /**
  * Ladda upp ett foto taget i spelet. Returnerar 'moln', 'ingen-kod' eller 'fel'.
- * Först anmäls bilden i loggen (det kräver familjekoden), och svaret är sökvägen
- * i spelets hink som själva bildfilen sedan laddas upp till.
+ * Först anmäls bilden i loggen (det kräver familjekoden), och svaret är filnamnet
+ * som själva bildfilen sedan laddas upp under i spelets hink, till exempel
+ * jans-spel_version_0018_foto-20261127-213805-k3f.jpg
  */
 export async function uploadPhoto(blob, by, version) {
   const code = getCode();
   if (!code) return 'ingen-kod';
   try {
     const cfg = await getConfig();
-    const res = await rpc('ny_bild', { p_kod: code, p_spel: NYCKEL, p_version: version, p_sort: 'foto', p_av: by, p_typ: 'jpg' });
+    // Bildnamnet blir tidpunkten plus några slumpade tecken, t.ex. foto-20261127-213805-k3f.
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+    const namn = `foto-${stamp}-${Math.random().toString(36).slice(2, 5)}`;
+    const res = await rpc('ny_bild', { p_kod: code, p_spel: NYCKEL, p_version: version, p_sort: 'foto', p_av: by, p_namn: namn, p_typ: 'jpg' });
     if (!res?.ok) return 'fel';
     const path = await res.json();
     const up = await fetch(`${cfg.url}/storage/v1/object/${HINK}/${path}`, {

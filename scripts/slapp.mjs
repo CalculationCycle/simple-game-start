@@ -52,11 +52,12 @@ try {
   // Släpps samma version igen byts dess skärmbilder ut: gamla rader bort, sedan filerna.
   const gamla = (await rpc('rensa_skarmbilder', { p_kod: kod, p_spel: spel, p_version: version })) ?? [];
   for (const fil of gamla) await fetch(`${url}/storage/v1/object/${HINK}/${fil}`, { method: 'DELETE', headers });
-  for (const fil of bilder) {
+  for (const [i, fil] of bilder.entries()) {
     const typ = { '.jpg': 'jpg', '.jpeg': 'jpg', '.png': 'png' }[extname(fil).toLowerCase()];
     if (!typ) throw new Error(`${fil}: bara .jpg och .png går att ladda upp`);
-    // Anmäl bilden i loggen (kräver familjekoden). Svaret är sökvägen att ladda upp till.
-    const sokvag = await rpc('ny_bild', { p_kod: kod, p_spel: spel, p_version: version, p_sort: 'skarmbild', p_av: '', p_typ: typ });
+    // Anmäl bilden i loggen (kräver familjekoden). Svaret är filnamnet att ladda upp under,
+    // t.ex. jans-spel_version_0018_skarmbild-1.jpg
+    const sokvag = await rpc('ny_bild', { p_kod: kod, p_spel: spel, p_version: version, p_sort: 'skarmbild', p_av: '', p_namn: `skarmbild-${i + 1}`, p_typ: typ });
     const res = await fetch(`${url}/storage/v1/object/${HINK}/${sokvag}`, {
       method: 'POST',
       headers: { ...headers, 'Content-Type': typ === 'png' ? 'image/png' : 'image/jpeg' },

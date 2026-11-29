@@ -5,7 +5,7 @@
 -- (kolumnen "spel", till exempel 'jans-spel') och vilken version (till exempel 18).
 --
 -- Bilderna själva ligger i Supabase Storage, i en hink per spel. Hinken heter som spelet
--- ('jans-spel'), och i den finns en mapp per version: 18/<slumpat namn>.jpg. Hinken skapas av sig själv
+-- ('jans-spel'), och filerna heter till exempel jans-spel_version_0018_skarmbild-1.jpg. Hinken skapas av sig själv
 -- första gången spelet skriver något. Databasen håller bara reda på vilka bilder som finns.
 --
 -- Första gången: BYT 'BYT-MIG' längre ner mot en egen familjekod innan du kör.
@@ -36,7 +36,7 @@ create table if not exists public.bilder (
   sort text not null check (sort in ('skarmbild', 'foto')),
   av text not null default '',                -- vem som tog fotot
   tagen timestamptz not null default now(),
-  fil text not null,                          -- sökvägen i spelets hink, t.ex. '18/3f2a....jpg'
+  fil text not null,                          -- filnamnet i spelets hink, t.ex. 'jans-spel_version_0018_skarmbild-1.jpg'
   unique (spel, fil)
 );
 create index if not exists bilder_spel_version on public.bilder (spel, version, tagen);
@@ -86,20 +86,27 @@ begin
 end $$;
 
 -- Anmäl en ny bild (skärmbild från utvecklingen, eller foto taget i spelet).
--- Svaret är sökvägen i spelets hink som bilden ska laddas upp till, inom fem minuter.
-create or replace function public.ny_bild(p_kod text, p_spel text, p_version int, p_sort text, p_av text, p_typ text default 'jpg')
+-- Svaret är filnamnet som bilden ska laddas upp under i spelets hink, inom fem minuter.
+-- Filnamnet byggs så här:  <spel>_version_<version med fyra siffror>_<bildnamn>.<typ>
+-- till exempel             jans-spel_version_0018_skarmbild-1.jpg
+drop function if exists public.ny_bild(text, text, int, text, text, text);
+create or replace function public.ny_bild(p_kod text, p_spel text, p_version int, p_sort text, p_av text, p_namn text, p_typ text default 'jpg')
 returns text language plpgsql security definer set search_path = public as $$
-declare sokvag text;
+declare filnamn text;
 begin
   perform ratt_kod(p_kod);
   perform se_till_spel(p_spel);
+  if p_namn !~ '^[a-z0-9][a-z0-9-]{0,60}$' then raise exception 'Ogiltigt bildnamn'; end if;
   if p_typ not in ('jpg', 'png') then raise exception 'Bara jpg och png'; end if;
-  sokvag := p_version || '/' || gen_random_uuid() || '.' || p_typ; -- mappen heter som versionen
-  insert into bilder (spel, version, sort, av, fil) values (p_spel, p_version, p_sort, p_av, sokvag);
-  return sokvag;
+  filnamn := p_spel || '_version_' || lpad(p_version::text, 4, '0') || '_' || p_namn || '.' || p_typ;
+  if exists (select 1 from bilder where spel = p_spel and fil = filnamn) then
+    raise exception 'Det finns redan en bild som heter %', filnamn;
+  end if;
+  insert into bilder (spel, version, sort, av, fil) values (p_spel, p_version, p_sort, p_av, filnamn);
+  return filnamn;
 end $$;
 
--- Ta bort en bild ur loggen. Svaret är sökvägen, så att filen kan tas bort ur Storage efteråt.
+-- Ta bort en bild ur loggen. Svaret är filnamnet, så att filen kan tas bort ur Storage efteråt.
 create or replace function public.ta_bort_bild(p_kod text, p_id bigint)
 returns text language plpgsql security definer set search_path = public as $$
 declare sokvag text;
@@ -109,7 +116,7 @@ begin
   return sokvag;
 end $$;
 
--- Ta bort en versions skärmbilder, så att ett omsläpp inte ger dubbletter. Svaret är deras sökvägar.
+-- Ta bort en versions skärmbilder, så att ett omsläpp inte ger dubbletter. Svaret är deras filnamn.
 create or replace function public.rensa_skarmbilder(p_kod text, p_spel text, p_version int)
 returns setof text language plpgsql security definer set search_path = public as $$
 begin
@@ -121,14 +128,14 @@ revoke execute on function public.ratt_kod(text) from public, anon;
 revoke execute on function public.se_till_spel(text) from public, anon;
 grant select on public.spel, public.versioner, public.bilder to anon;
 grant execute on function public.spara_version(text, text, int, text, text, text) to anon;
-grant execute on function public.ny_bild(text, text, int, text, text, text) to anon;
+grant execute on function public.ny_bild(text, text, int, text, text, text, text) to anon;
 grant execute on function public.ta_bort_bild(text, bigint) to anon;
 grant execute on function public.rensa_skarmbilder(text, text, int) to anon;
 
 -- --- Storage: reglerna för spelens hinkar ----------------------------------------
 -- Reglerna gäller bara hinkar som hör till ett registrerat spel.
 
--- Ladda upp går bara till en sökväg som nyss anmälts med ny_bild (alltså med rätt familjekod).
+-- Ladda upp går bara under ett filnamn som nyss anmälts med ny_bild (alltså med rätt familjekod).
 drop policy if exists "spelbilder ladda upp" on storage.objects;
 create policy "spelbilder ladda upp" on storage.objects for insert to anon, authenticated
 with check (
