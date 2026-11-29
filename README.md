@@ -19,7 +19,7 @@ Det här finns på plats från början:
 
 ## Setup steps
 
-Räkna med en kvart. Steg 1 till 4 behövs för att spela. Steg 5 till 8 behövs för historiken och fotona.
+Räkna med en kvart. Steg 1 till 4 behövs för att spela. Steg 5 till 9 behövs för historiken och fotona.
 
 ### 1. Skapa ditt eget repo
 
@@ -99,6 +99,14 @@ i en webbsida. Lägg aldrig in "secret"- eller "service role"-nyckeln, och aldri
 
 Hoppar du över det här fungerar spelet ändå. Det som uteblir är versionsloggen respektive fotona.
 
+### 9. Kontrollera att molnet är rätt inställt
+
+    npm run kolla
+
+Skriptet frågar molnet och svarar med en lista: om adressen och nyckeln fungerar, om tabellerna finns,
+om spelets hink finns i Storage, om familjekoden stämmer och om uppladdning utan kod stoppas.
+Be Claude köra det om du inte har Node installerat.
+
 ### Klart
 
 Säg till Claude vad du vill bygga. Exempel: *"Gör om startscenen till ett spel där man kör buss."*
@@ -145,6 +153,7 @@ knapp på den.
 | `public/historik/index.html` | Historiksidan |
 | `scripts/skarmbild.cjs` | Skärmbilder och starttest |
 | `scripts/slapp.mjs` | Lägger in en version i loggen |
+| `scripts/kolla.mjs` | Kontrollerar att molnet är rätt inställt |
 | `scripts/bygg-historik.mjs` | Bygger gamla versioner vid publicering |
 | `supabase/setup.sql` | Tabeller och regler i molnet |
 | `.github/workflows/deploy.yml` | Publiceringen |

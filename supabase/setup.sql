@@ -124,6 +124,13 @@ begin
   return query delete from bilder where spel = p_spel and version = p_version and sort = 'skarmbild' returning fil;
 end $$;
 
+-- Finns spelets hink i Storage? Går att fråga utan familjekod (svaret är bara ja eller nej).
+create or replace function public.finns_hink(p_spel text) returns boolean
+language sql security definer set search_path = public as $$
+  select exists (select 1 from storage.buckets where id = p_spel);
+$$;
+grant execute on function public.finns_hink(text) to anon;
+
 revoke execute on function public.ratt_kod(text) from public, anon;
 revoke execute on function public.se_till_spel(text) from public, anon;
 grant select on public.spel, public.versioner, public.bilder to anon;

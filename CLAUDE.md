@@ -48,6 +48,9 @@ Flera små önskemål som kommer tätt får gärna bli en och samma version.
 - `src/input.js` ger varje spelares spak och knappar. Lägg nya knappar där, inte i spelkoden.
 - `scripts/skarmbild.cjs` har hjälpare för att trycka på låtsade knappar: `h.tryck`, `h.spak`, `h.bild`.
   Med `#debug` i adressen finns `window.__game` för att läsa och ställa spelets tillstånd i tester.
+- `node scripts/kolla.mjs` kontrollerar att molnet är rätt inställt: adress, tabeller, spelets hink,
+  familjekod och uppladdningsregler. Kör det när något med loggen eller fotona inte fungerar, innan du
+  börjar gissa.
 - `supabase/setup.sql` är hela molnets uppsättning. Ändras tabellerna måste användaren köra den nya
   SQL:en själv i Supabase. Skriv då ut exakt vad som ska klistras in.
 
