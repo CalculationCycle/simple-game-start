@@ -1,0 +1,5 @@
+node_modules
+dist
+.historik-bygge
+.env
+skarmbilder/
