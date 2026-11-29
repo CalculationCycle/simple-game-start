@@ -3,6 +3,7 @@
 import { execSync } from 'node:child_process';
 import { readFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { nyckel } from '../src/nyckel.js';
 
 const root = process.cwd();
 const { url, key } = JSON.parse(readFileSync('public/moln.json', 'utf8'));
@@ -11,9 +12,10 @@ if (!url || !key) {
   process.exit(0);
 }
 
+const spel = nyckel(readFileSync('src/spel.js', 'utf8').match(/NAMN = '([^']+)'/)[1]);
 let versions = [];
 try {
-  const res = await fetch(`${url}/rest/v1/versioner?select=version,sha&order=version`, { headers: { apikey: key, Authorization: `Bearer ${key}` } });
+  const res = await fetch(`${url}/rest/v1/versioner?select=version,sha&spel=eq.${encodeURIComponent(spel)}&order=version`, { headers: { apikey: key, Authorization: `Bearer ${key}` } });
   if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
   versions = await res.json();
 } catch (error) {

@@ -37,7 +37,9 @@ Flera små önskemål som kommer tätt får gärna bli en och samma version.
 - **Skriv ut knapparna på skärmen.** Den som håller i handkontrollen har inte läst README.
 - **Hemligheter hör inte hemma i repot.** `public/moln.json` innehåller bara adressen och den publika
   nyckeln. Familjekoden läses från `SPEL_KOD` och skrivs aldrig in i en fil som checkas in.
-- **Spelets namn** står bara i `src/spel.js`.
+- **Spelets namn** står bara i `src/spel.js`. Av namnet bildas spelets nyckel (`src/nyckel.js`), som är
+  det som står i kolumnen `spel` i molnet. Byter man namn på ett spel som redan har versioner i loggen
+  hamnar nya versioner under en ny nyckel. Säg det till användaren innan du gör det.
 
 ## Var saker finns
 

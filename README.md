@@ -14,7 +14,7 @@ Det här finns på plats från början:
 - **Kamera i spelet** (Y) som sparar foton i molnet.
 - **Inställningar** (Select) med tangentbord på skärmen, för familjekoden.
 - **Historiksida** med varje version: text, skärmbilder, foton och en knapp för att spela gamla versioner.
-- **Versionslogg, skärmbilder och foton i Supabase.**
+- **Versionslogg i Supabase, och skärmbilder och foton i Supabase Storage.**
 - **CLAUDE.md** som lär Claude arbetsgången, så att du slipper förklara den.
 
 ## Setup steps
@@ -49,17 +49,30 @@ Byt `NAMN` i `src/spel.js`. Pusha. Efter ungefär en minut ligger spelet på
 Öppna adressen i Chrome eller Edge på datorn vid TV:n, tryck F11 för helskärm och tryck på en knapp på
 varje handkontroll. Nu fungerar spelet. Resten handlar om historik och foton.
 
-### 5. Skapa ett Supabase-projekt
+### 5. Skapa ett Supabase-projekt (eller använd det du har)
 
-Gå till [supabase.com](https://supabase.com), logga in (det går med GitHub) och skapa ett projekt.
+**Ett projekt räcker för alla dina spel.** Varje rad i molnet märks med spelets nyckel och version,
+till exempel `jans-spel` / 18 eller `jans-spel-2-orcher` / 3. Nyckeln bildas av namnet i `src/spel.js`.
+Bilderna ligger som filer i Storage, i en hink per spel
+och en mapp per version: hinken `jans-spel`, mappen `18`, filen `<slumpat namn>.jpg`.
+Hinken skapas av sig själv första gången spelet släpper en version eller sparar ett foto.
+Har du redan ett projekt från ett tidigare spel: hoppa till steg 7 och använd samma adress, nyckel
+och familjekod.
+
+Annars: gå till [supabase.com](https://supabase.com), logga in (det går med GitHub) och skapa ett projekt.
 Gratisnivån räcker. Databaslösenordet som efterfrågas behövs inte här.
 
-### 6. Skapa tabellerna
+### 6. Skapa tabellerna och reglerna
 
 Öppna **SQL Editor** i projektet. Klistra in hela `supabase/setup.sql`, **byt `BYT-MIG` mot en egen
-familjekod**, och kör.
+familjekod**, och kör. Skriptet går att köra flera gånger, och en familjekod som redan finns behålls.
 
-Familjekoden är det som krävs för att skriva i loggen, spara foton och ta bort dem. Alla kan läsa.
+Skriptet skapar tre tabeller (`spel`, `versioner` och `bilder`) och reglerna för spelens hinkar i Storage.
+Det behöver bara köras en gång per Supabase-projekt, inte en gång per spel.
+
+Familjekoden är det som krävs för att skriva i loggen, spara bilder och ta bort dem. Alla kan läsa.
+En bild går bara att ladda upp till en sökväg som nyss har anmälts med rätt kod, så ingen utan koden
+kan fylla hinkarna.
 
 ### 7. Berätta för spelet var molnet finns
 
@@ -122,7 +135,7 @@ knapp på den.
 
 | Fil | Vad den gör |
 |---|---|
-| `src/spel.js` | Spelets namn |
+| `src/spel.js`, `src/nyckel.js` | Spelets namn, och nyckeln det får i molnet |
 | `src/version.js` | Versionsnumret |
 | `src/main.js` | Startscenen och spelloopen. **Här börjar ditt spel.** |
 | `src/input.js` | Handkontroller och tangentbord |
@@ -138,6 +151,8 @@ knapp på den.
 
 ## Bra att veta
 
+- **Två spel får inte ha samma namn** om de delar Supabase-projekt. Då hamnar deras versioner och bilder
+  i samma hög.
 - **Allt är publikt.** Spelets sida, koden (om repot är publikt) och allt i molnet går att läsa för den
   som har adressen. Familjekoden skyddar bara mot att andra skriver och tar bort.
 - **Ljud** kräver ett klick eller en tangenttryckning efter att sidan öppnats. Det är en spärr i

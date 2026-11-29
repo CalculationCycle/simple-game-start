@@ -7,6 +7,7 @@
 import { execSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { extname } from 'node:path';
+import { nyckel } from '../src/nyckel.js';
 
 const [titel, text = '', ...bilder] = process.argv.slice(2);
 if (!titel) {
@@ -15,6 +16,7 @@ if (!titel) {
 }
 
 const version = Number(readFileSync('src/version.js', 'utf8').match(/VERSION = (\d+)/)[1]);
+const spel = nyckel(readFileSync('src/spel.js', 'utf8').match(/NAMN = '([^']+)'/)[1]); // t.ex. 'jans-spel'
 const { url, key } = JSON.parse(readFileSync('public/moln.json', 'utf8'));
 if (!url || !key) {
   console.error('Molnet är inte inställt. Fyll i url och key i public/moln.json (se README, steg 7).');
@@ -32,25 +34,37 @@ if (execSync('git status --porcelain', { encoding: 'utf8' }).trim()) {
   console.warn('Varning: det finns ändringar som inte är incheckade. Loggen pekar på senaste commit, inte på dem.');
 }
 
+const headers = { apikey: key, Authorization: `Bearer ${key}` };
+const HINK = spel; // varje spel har en egen hink i Supabase Storage, med spelets namn
+
 async function rpc(name, args) {
   const res = await fetch(`${url}/rest/v1/rpc/${name}`, {
     method: 'POST',
-    headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    headers: { ...headers, 'Content-Type': 'application/json' },
     body: JSON.stringify(args),
   });
   if (!res.ok) throw new Error(`${name}: ${res.status} ${await res.text()}`);
+  return res.status === 204 ? null : res.json();
 }
 
 try {
-  await rpc('spara_version', { p_kod: kod, p_version: version, p_titel: titel, p_text: text, p_sha: sha });
-  await rpc('rensa_skarmbilder', { p_kod: kod, p_version: version });
+  await rpc('spara_version', { p_kod: kod, p_spel: spel, p_version: version, p_titel: titel, p_text: text, p_sha: sha });
+  // Släpps samma version igen byts dess skärmbilder ut: gamla rader bort, sedan filerna.
+  const gamla = (await rpc('rensa_skarmbilder', { p_kod: kod, p_spel: spel, p_version: version })) ?? [];
+  for (const fil of gamla) await fetch(`${url}/storage/v1/object/${HINK}/${fil}`, { method: 'DELETE', headers });
   for (const fil of bilder) {
-    const typ = { '.jpg': 'jpeg', '.jpeg': 'jpeg', '.png': 'png' }[extname(fil).toLowerCase()];
+    const typ = { '.jpg': 'jpg', '.jpeg': 'jpg', '.png': 'png' }[extname(fil).toLowerCase()];
     if (!typ) throw new Error(`${fil}: bara .jpg och .png går att ladda upp`);
-    const data = `data:image/${typ};base64,${readFileSync(fil).toString('base64')}`;
-    await rpc('spara_bild', { p_kod: kod, p_version: version, p_sort: 'skarmbild', p_av: '', p_bild: data });
+    // Anmäl bilden i loggen (kräver familjekoden). Svaret är sökvägen att ladda upp till.
+    const sokvag = await rpc('ny_bild', { p_kod: kod, p_spel: spel, p_version: version, p_sort: 'skarmbild', p_av: '', p_typ: typ });
+    const res = await fetch(`${url}/storage/v1/object/${HINK}/${sokvag}`, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': typ === 'png' ? 'image/png' : 'image/jpeg' },
+      body: readFileSync(fil),
+    });
+    if (!res.ok) throw new Error(`uppladdning av ${fil}: ${res.status} ${await res.text()}`);
   }
-  console.log(`Version ${version} är inlagd i loggen: "${titel}", ${bilder.length} skärmbild(er), commit ${sha.slice(0, 7)}.`);
+  console.log(`${spel} / ${version} är inlagd i loggen: "${titel}", ${bilder.length} skärmbild(er), commit ${sha.slice(0, 7)}.`);
 } catch (error) {
   console.error(`Det gick inte att släppa versionen: ${error.message}`);
   process.exit(1);

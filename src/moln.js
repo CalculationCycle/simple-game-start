@@ -33,21 +33,26 @@ export async function checkCode(code) {
   } catch { return 'inget-nat'; }
 }
 
-function blobToDataUrl(blob) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(blob);
-  });
-}
+const HINK = NYCKEL; // varje spel har en egen hink i Supabase Storage, med spelets namn
 
-/** Ladda upp ett foto taget i spelet. Returnerar 'moln', 'ingen-kod' eller 'fel'. */
+/**
+ * Ladda upp ett foto taget i spelet. Returnerar 'moln', 'ingen-kod' eller 'fel'.
+ * Först anmäls bilden i loggen (det kräver familjekoden), och svaret är sökvägen
+ * i spelets hink som själva bildfilen sedan laddas upp till.
+ */
 export async function uploadPhoto(blob, by, version) {
   const code = getCode();
   if (!code) return 'ingen-kod';
   try {
-    const res = await rpc('spara_bild', { p_kod: code, p_version: version, p_sort: 'foto', p_av: by, p_bild: await blobToDataUrl(blob) });
-    return res?.ok ? 'moln' : 'fel';
+    const cfg = await getConfig();
+    const res = await rpc('ny_bild', { p_kod: code, p_spel: NYCKEL, p_version: version, p_sort: 'foto', p_av: by, p_typ: 'jpg' });
+    if (!res?.ok) return 'fel';
+    const path = await res.json();
+    const up = await fetch(`${cfg.url}/storage/v1/object/${HINK}/${path}`, {
+      method: 'POST',
+      headers: { apikey: cfg.key, Authorization: `Bearer ${cfg.key}`, 'Content-Type': 'image/jpeg' },
+      body: blob,
+    });
+    return up.ok ? 'moln' : 'fel';
   } catch { return 'fel'; }
 }

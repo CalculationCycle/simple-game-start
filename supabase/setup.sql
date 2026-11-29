@@ -1,37 +1,61 @@
--- Molnet för spelet: versionslogg, skärmbilder och foton.
--- Klistra in alltihop i Supabase SQL Editor och kör det en gång.
--- BYT FÖRST 'BYT-MIG' längre ner mot en egen familjekod.
+-- Molnet för spelen: versionslogg, skärmbilder och foton.
+-- Klistra in alltihop i Supabase SQL Editor och kör det.
+--
+-- Ett och samma projekt räcker för alla dina spel. Varje rad märks med vilket spel den hör till
+-- (kolumnen "spel", till exempel 'jans-spel') och vilken version (till exempel 18).
+--
+-- Bilderna själva ligger i Supabase Storage, i en hink per spel. Hinken heter som spelet
+-- ('jans-spel'), och i den finns en mapp per version: 18/<slumpat namn>.jpg. Hinken skapas av sig själv
+-- första gången spelet skriver något. Databasen håller bara reda på vilka bilder som finns.
+--
+-- Första gången: BYT 'BYT-MIG' längre ner mot en egen familjekod innan du kör.
+-- Skriptet går att köra flera gånger. Finns det redan en familjekod behålls den.
 --
 -- Alla får läsa. Bara den som kan familjekoden får skriva och ta bort.
 
-create table public.versioner (
-  version int primary key,
+-- Vilka spel som finns. Varje spel har en hink i Storage med samma namn.
+create table if not exists public.spel (
+  spel text primary key,
+  skapad timestamptz not null default now()
+);
+
+create table if not exists public.versioner (
+  spel text not null,                         -- spelets nyckel, t.ex. 'jans-spel-2-orcher'
+  version int not null,
   titel text not null,
   text text not null default '',
   sha text,                                   -- git-commit, så att gamla versioner går att bygga och spela
-  tid timestamptz not null default now()
+  tid timestamptz not null default now(),
+  primary key (spel, version)
 );
 
-create table public.bilder (
+create table if not exists public.bilder (
   id bigint generated always as identity primary key,
+  spel text not null,
   version int not null,
   sort text not null check (sort in ('skarmbild', 'foto')),
   av text not null default '',                -- vem som tog fotot
   tagen timestamptz not null default now(),
-  bild text not null                          -- bilden som data-URL (JPEG)
+  fil text not null,                          -- sökvägen i spelets hink, t.ex. '18/3f2a....jpg'
+  unique (spel, fil)
 );
-create index bilder_version on public.bilder (version, tagen);
+create index if not exists bilder_spel_version on public.bilder (spel, version, tagen);
 
-create table public.hemligt (kod text primary key);
-insert into public.hemligt values ('BYT-MIG');
+create table if not exists public.hemligt (kod text primary key);
+insert into public.hemligt select 'BYT-MIG' where not exists (select 1 from public.hemligt);
 
+alter table public.spel enable row level security;
 alter table public.versioner enable row level security;
 alter table public.bilder enable row level security;
 alter table public.hemligt enable row level security;   -- inga regler: går inte att läsa utifrån
+drop policy if exists "alla far lasa" on public.spel;
+drop policy if exists "alla far lasa" on public.versioner;
+drop policy if exists "alla far lasa" on public.bilder;
+create policy "alla far lasa" on public.spel for select using (true);
 create policy "alla far lasa" on public.versioner for select using (true);
 create policy "alla far lasa" on public.bilder for select using (true);
 
-create function public.ratt_kod(p_kod text) returns void
+create or replace function public.ratt_kod(p_kod text) returns void
 language plpgsql security definer set search_path = public as $$
 begin
   if not exists (select 1 from hemligt where kod = p_kod) then
@@ -39,46 +63,87 @@ begin
   end if;
 end $$;
 
+-- Ser till att spelet är registrerat och har sin hink i Storage.
+-- Hinken är publik att läsa, tar högst 3 MB per fil och bara JPEG och PNG.
+create or replace function public.se_till_spel(p_spel text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if p_spel !~ '^[a-z0-9][a-z0-9-]{1,60}$' then raise exception 'Ogiltigt spelnamn'; end if;
+  insert into spel (spel) values (p_spel) on conflict do nothing;
+  insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+  values (p_spel, p_spel, true, 3145728, array['image/jpeg', 'image/png'])
+  on conflict (id) do nothing;
+end $$;
+
 -- Ny version i loggen (eller ändra en som redan finns).
-create function public.spara_version(p_kod text, p_version int, p_titel text, p_text text, p_sha text)
+create or replace function public.spara_version(p_kod text, p_spel text, p_version int, p_titel text, p_text text, p_sha text)
 returns void language plpgsql security definer set search_path = public as $$
 begin
   perform ratt_kod(p_kod);
-  insert into versioner (version, titel, text, sha) values (p_version, p_titel, p_text, p_sha)
-  on conflict (version) do update set titel = excluded.titel, text = excluded.text, sha = excluded.sha;
+  perform se_till_spel(p_spel);
+  insert into versioner (spel, version, titel, text, sha) values (p_spel, p_version, p_titel, p_text, p_sha)
+  on conflict (spel, version) do update set titel = excluded.titel, text = excluded.text, sha = excluded.sha;
 end $$;
 
--- Skärmbild (från utvecklingen) eller foto (taget i spelet).
-create function public.spara_bild(p_kod text, p_version int, p_sort text, p_av text, p_bild text)
-returns bigint language plpgsql security definer set search_path = public as $$
-declare nytt bigint;
+-- Anmäl en ny bild (skärmbild från utvecklingen, eller foto taget i spelet).
+-- Svaret är sökvägen i spelets hink som bilden ska laddas upp till, inom fem minuter.
+create or replace function public.ny_bild(p_kod text, p_spel text, p_version int, p_sort text, p_av text, p_typ text default 'jpg')
+returns text language plpgsql security definer set search_path = public as $$
+declare sokvag text;
 begin
   perform ratt_kod(p_kod);
-  if length(p_bild) > 3000000 then
-    raise exception 'Bilden ar for stor';
-  end if;
-  insert into bilder (version, sort, av, bild) values (p_version, p_sort, p_av, p_bild) returning id into nytt;
-  return nytt;
+  perform se_till_spel(p_spel);
+  if p_typ not in ('jpg', 'png') then raise exception 'Bara jpg och png'; end if;
+  sokvag := p_version || '/' || gen_random_uuid() || '.' || p_typ; -- mappen heter som versionen
+  insert into bilder (spel, version, sort, av, fil) values (p_spel, p_version, p_sort, p_av, sokvag);
+  return sokvag;
 end $$;
 
-create function public.ta_bort_bild(p_kod text, p_id bigint)
-returns void language plpgsql security definer set search_path = public as $$
+-- Ta bort en bild ur loggen. Svaret är sökvägen, så att filen kan tas bort ur Storage efteråt.
+create or replace function public.ta_bort_bild(p_kod text, p_id bigint)
+returns text language plpgsql security definer set search_path = public as $$
+declare sokvag text;
 begin
   perform ratt_kod(p_kod);
-  delete from bilder where id = p_id;
+  delete from bilder where id = p_id returning fil into sokvag;
+  return sokvag;
 end $$;
 
--- Tar bort en versions skärmbilder, så att ett omsläpp inte ger dubbletter.
-create function public.rensa_skarmbilder(p_kod text, p_version int)
-returns void language plpgsql security definer set search_path = public as $$
+-- Ta bort en versions skärmbilder, så att ett omsläpp inte ger dubbletter. Svaret är deras sökvägar.
+create or replace function public.rensa_skarmbilder(p_kod text, p_spel text, p_version int)
+returns setof text language plpgsql security definer set search_path = public as $$
 begin
   perform ratt_kod(p_kod);
-  delete from bilder where version = p_version and sort = 'skarmbild';
+  return query delete from bilder where spel = p_spel and version = p_version and sort = 'skarmbild' returning fil;
 end $$;
 
 revoke execute on function public.ratt_kod(text) from public, anon;
-grant select on public.versioner, public.bilder to anon;
-grant execute on function public.spara_version(text, int, text, text, text) to anon;
-grant execute on function public.spara_bild(text, int, text, text, text) to anon;
+revoke execute on function public.se_till_spel(text) from public, anon;
+grant select on public.spel, public.versioner, public.bilder to anon;
+grant execute on function public.spara_version(text, text, int, text, text, text) to anon;
+grant execute on function public.ny_bild(text, text, int, text, text, text) to anon;
 grant execute on function public.ta_bort_bild(text, bigint) to anon;
-grant execute on function public.rensa_skarmbilder(text, int) to anon;
+grant execute on function public.rensa_skarmbilder(text, text, int) to anon;
+
+-- --- Storage: reglerna för spelens hinkar ----------------------------------------
+-- Reglerna gäller bara hinkar som hör till ett registrerat spel.
+
+-- Ladda upp går bara till en sökväg som nyss anmälts med ny_bild (alltså med rätt familjekod).
+drop policy if exists "spelbilder ladda upp" on storage.objects;
+create policy "spelbilder ladda upp" on storage.objects for insert to anon, authenticated
+with check (
+  exists (select 1 from public.bilder b
+          where b.spel = objects.bucket_id and b.fil = objects.name and b.tagen > now() - interval '5 minutes')
+);
+
+drop policy if exists "spelbilder lasa" on storage.objects;
+create policy "spelbilder lasa" on storage.objects for select to anon, authenticated
+using (exists (select 1 from public.spel s where s.spel = objects.bucket_id));
+
+-- Ta bort går bara för filer som inte längre finns i loggen (ta_bort_bild körs först).
+drop policy if exists "spelbilder ta bort" on storage.objects;
+create policy "spelbilder ta bort" on storage.objects for delete to anon, authenticated
+using (
+  exists (select 1 from public.spel s where s.spel = objects.bucket_id)
+  and not exists (select 1 from public.bilder b where b.spel = objects.bucket_id and b.fil = objects.name)
+);

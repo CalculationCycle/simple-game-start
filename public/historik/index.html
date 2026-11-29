@@ -42,13 +42,13 @@
         const cfg = await fetch('../moln.json', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({}));
         if (!cfg.url || !cfg.key) return note('Molnet är inte inställt än. Följ stegen i README så dyker versionerna upp här.');
         const api = (path, options = {}) => fetch(`${cfg.url}/rest/v1/${path}`, { ...options, headers: { apikey: cfg.key, Authorization: `Bearer ${cfg.key}`, 'Content-Type': 'application/json' } });
-        const picture = (id) => api(`bilder?select=bild&id=eq.${id}`).then((r) => r.json()).then((rows) => rows[0].bild);
+        const picture = (fil) => `${cfg.url}/storage/v1/object/public/${info.nyckel}/${fil}`; // publik länk till filen i spelets hink
 
         let versions, images;
         try {
           [versions, images] = await Promise.all([
-            api('versioner?select=*&order=version').then((r) => { if (!r.ok) throw 0; return r.json(); }),
-            api('bilder?select=id,version,sort,av,tagen&order=tagen').then((r) => { if (!r.ok) throw 0; return r.json(); }),
+            api(`versioner?select=*&spel=eq.${info.nyckel}&order=version`).then((r) => { if (!r.ok) throw 0; return r.json(); }),
+            api(`bilder?select=id,version,sort,av,tagen,fil&spel=eq.${info.nyckel}&order=tagen`).then((r) => { if (!r.ok) throw 0; return r.json(); }),
           ]);
         } catch { return note('Det gick inte att läsa från molnet just nu.'); }
         if (!versions.length) return note('Inga versioner är släppta än.');
@@ -57,8 +57,8 @@
         for (const v of versions) {
           const card = el('article', {}, el('h2', { textContent: `Version ${v.version}: ${v.titel}` }), el('div', { className: 'meta', textContent: time(v.tid) }));
           for (const b of images.filter((i) => i.version === v.version && i.sort === 'skarmbild')) {
-            const img = el('img', { alt: `Skärmbild av version ${v.version}` });
-            picture(b.id).then((src) => { img.src = src; });
+            const img = el('img', { alt: `Skärmbild av version ${v.version}`, src: picture(b.fil), loading: 'lazy' });
+            img.onerror = () => img.remove(); // anmäld men aldrig uppladdad
             card.append(img);
           }
           card.append(el('p', { textContent: v.text }));
@@ -67,14 +67,18 @@
           if (photos.length) {
             const grid = el('div', { className: 'grid' });
             for (const f of photos) {
-              const img = el('img', { alt: `Foto taget av ${f.av}` });
-              picture(f.id).then((src) => { img.src = src; img.onclick = () => { open().document.body.innerHTML = `<img src="${src}" style="max-width:100%">`; }; });
+              const img = el('img', { alt: `Foto taget av ${f.av}`, src: picture(f.fil), loading: 'lazy' });
+              img.onclick = () => open(picture(f.fil));
+              img.onerror = () => fig.remove(); // anmäld men aldrig uppladdad
               const del = el('button', { textContent: 'Ta bort' });
               del.onclick = async () => {
                 const kod = localStorage.getItem(`${info.nyckel}-kod`) || prompt('Familjekod:');
                 if (!kod || !confirm('Ta bort fotot?')) return;
                 const res = await api('rpc/ta_bort_bild', { method: 'POST', body: JSON.stringify({ p_kod: kod, p_id: f.id }) });
-                if (res.ok) fig.remove(); else alert('Det gick inte. Kontrollera familjekoden.');
+                if (!res.ok) return alert('Det gick inte. Kontrollera familjekoden.');
+                // Raden är borta ur loggen. Ta också bort själva filen ur Storage.
+                await fetch(`${cfg.url}/storage/v1/object/${info.nyckel}/${f.fil}`, { method: 'DELETE', headers: { apikey: cfg.key, Authorization: `Bearer ${cfg.key}` } }).catch(() => {});
+                fig.remove();
               };
               const fig = el('figure', {}, img, el('figcaption', {}, el('span', { textContent: `${f.av}, ${time(f.tagen)}` }), del));
               grid.append(fig);
